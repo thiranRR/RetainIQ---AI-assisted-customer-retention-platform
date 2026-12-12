@@ -1,0 +1,15 @@
+pandas
+numpy
+scikit-learn
+lightgbm
+shap
+matplotlib
+joblib
+fastapi
+uvicorn
+pydantic
+streamlit
+pytest
+httpx
+# Stage C (RAG/agent): chromadb  sentence-transformers  anthropic
+# Stage F (optional): torch
