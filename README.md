@@ -1,7 +1,7 @@
 # RetainIQ: AI-assisted telecom retention workspace (prototype)
 
 > **Predict. Understand. Retain.**
-> A portfolio prototype that ranks telecom customers by churn risk, explains why, checks whether a
+> A portfolio prototype that ranks customers of a certain business by churn risk, explains why, checks whether a
 > retention offer can pay for itself, and answers policy questions with cited sources.
 
 **Status:** prototype built from a university assignment (GCI World 2026, anonymous carrier data).
