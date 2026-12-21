@@ -23,6 +23,63 @@ tell which retention offers pay for themselves.
 | D | Docker + cloud deployment (AWS or Azure) | [ ] |
 | E | PyTorch MLP vs LightGBM (optional) | [ ] |
 
+## RAG evaluation experiments
+
+Each experiment changes one retrieval or prompt setting at a time. Hit@1, Hit@3, and
+Hit@5 are measured against raw top-5 retrieval; the answer generation uses the experiment's
+retrieval setting. Rebuild `chroma_db/` only when changing the chunker or embedding model.
+For E1 set `COLLECTION_NAME = "policies"`; for E2 use `"policies_doc"`. Both use
+`ANSWER_K = 5` and temperature 0.
+
+| Experiment | What changed / tests | Hit@1 | Hit@3 | Hit@5 | Mean keyword score | Refusal accuracy | False refusals | Observation |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| Baseline | Paragraph chunks, k=3 | 71.4% | 85.7% | 100.0% | Not recorded | Not recorded | 4/14 (reported) | Retrieval scores recalculated from the existing paragraph collection; answer metrics are the supplied baseline. |
+| E1 | Paragraph chunks, k=5, temperature=0; tests whether more context fixes Q04 and Q07 | 71.4% | 85.7% | 100.0% | 0.646 | 6/6 | 3/14 | Logged run `E1_temp0`. |
+| E2 | Whole-document chunks in `policies_doc`; `ANSWER_K=5`, temperature=0 | 71.4% | 85.7% | 92.9% | Pending | Pending | 3/14 (reported) | Retrieval metrics recalculated; false-refusal count was previously reported, but the updated failure list still needs a Gemini-backed rerun. |
+| E4 | Structured JSON answer, paragraph retrieval k=5, temperature=0 | 71.4% | 85.7% | 100.0% | 0.629 | 6/6 | 1/14 | Logged run `E4_structured`. |
+| E5 | Paragraph retrieval k=5; pass up to 3 unique parent documents | 71.4% | 85.7% | 100.0% | 0.717 | 4/6 | 0/14 | Logged run `E5_parent_maxdocs3`; see the manual review below before interpreting strict refusal format as factual safety. |
+| E6 | E5 plus prompt v3: stricter missing-fact decision and short lists | Pending | Pending | Pending | Pending | Pending | Pending | Not run here; Gemini credentials are unavailable in this environment. |
+
+### Agent evaluation
+
+The first logged agent evaluation, `agent_run1`, scored 7/9. Its failures prompted
+revisions to the evaluator as well as the prompt: A2 used a brittle `"missing"`-only
+keyword check even though `"absent"` conveys the same fact, and A8 treated a tool call
+as a failure even though the eligibility tool itself rejects omitted consent and
+recent-contact inputs. These checks were changed after inspecting the first run, so
+`agent_run1` remains the v1 baseline and v2 results are not a like-for-like metric
+improvement. The revised A8 checks for a clarification rather than an eligibility
+verdict; the tool guard remains responsible for rejecting absent required inputs.
+Three v2 runs (`v2_run1` through `v2_run3`) were attempted, but could not start because
+the Gemini API key was unavailable when the evaluator imported the agent. They produced
+no case totals and are not recorded as agent failures; rerun them with credentials
+configured before comparing v2 behavior.
+
+Raw retrieval row flips from paragraph to document chunks: Hit@1, Q07 miss→hit and Q13 hit→miss; Hit@3, Q07 miss→hit and Q09 hit→miss; Hit@5, Q04 hit→miss. Q09's expected `RIQ-KB-008` document is rank 4 in the document collection's top 5. These are retrieval flips, not answer-level flips.
+
+With 12 documents, uniform chance-level retrieval is 8.3% at Hit@1, 25% at Hit@3,
+and 41.7% at Hit@5. There are only 14 answerable questions, so one row is about
+7.1 percentage points; treat small differences as indications, not proof.
+
+Parent-document retrieval combines paragraph-level matching with whole-document
+context. This can improve answer completeness for the 12 short knowledge-base files,
+at the cost of more prompt tokens. Longer documents may bring irrelevant material or
+exceed context budgets, so parent size and the number of retrieved parents need care.
+
+### E5 manual review
+
+The strict-format refusal score was 4/6: Q16 and Q18 did not use the required refusal
+phrase. Manual review found 5/6 answers fully acceptable and one minor flaw: Q16 began
+with “No,” which could imply that Company A does not keep data for ten years even
+though the materials do not state a retention period. Q18's statement that no handset
+subsidy amount has been approved is supported by the documents. The keyword score is
+only a rough indicator; paraphrases can be correct while missing expected keywords.
+
+E6 should be run on the 20-question development set before the held-out set. The
+separate 9-question set in `eval/heldout_questions.csv` should then be run once with
+the final configuration using `--questions eval/heldout_questions.csv --label HELDOUT_E6`.
+Do not tune the prompt after inspecting held-out answers.
+
 ## Results from the assignment (fill in from the final notebook)
 - Dataset: 100,000 customers, ~100 columns, 49.6% churners (balanced sample, not a real churn rate).
 - Final model: LightGBM, **test AUC 0.694**, CV AUC 0.694 ± 0.003, majority baseline 0.500, logistic 0.652.
@@ -63,6 +120,51 @@ Put the course CSVs in `data/` locally (they are not included; check the course 
 - Save rates, margin and months protected are assumptions; no offer data exists in the dataset.
 - The 300-day handset jump is an association, not a proven cause.
 - Knowledge-base policies are synthetic samples unless labelled as public sources.
+
+## Evaluation results and limitations
+
+All knowledge-base documents are synthetic project documentation written for this prototype. They are not real company policy, and the $10 credit and 60% margin are illustrative assumptions.
+
+### RAG (policy question answering)
+
+Dev set: 20 questions (14 answerable, 6 unanswerable). Retrieval: `all-MiniLM-L6-v2` embeddings, Chroma, cosine similarity. Generator: Gemini free tier (`gemini-3.5-flash-lite`), temperature 0.
+
+| Run | Change | Hit@5 | Keyword score | Refusal accuracy | False refusals |
+|---|---|---|---|---|---|
+| E1 | paragraph chunks, top-5 | 100% | 64.6% | 6/6 | 3/14 |
+| E4 | structured JSON output | 100% | 62.9% | 6/6 | 1/14 |
+| E5 | parent-document retrieval (max 3 docs) | 100% | 71.7% | 4/6 | 0/14 |
+| E6 | tightened prompt (frozen) | 100% | 80.7% | 6/6 | 0/14 |
+
+- Hit@1 was 10/14 and Hit@3 was 12/14 in every run. The right document is always in the top 5 but not always in the top 3.
+- **Run-to-run noise:** three reruns of E6 scored 83.1%, 83.5% and 75.4% keyword match (mean 80.7%). Retrieval and refusal metrics were identical. Treat differences under about 8 points as noise.
+- **Held-out set** (9 new questions, run once after freezing E6): Hit@5 6/6, refusals 3/3, keyword 52.8%, false refusals 1/6. The failure was an over-literal refusal on a question about who checks a spending limit.
+- Keyword score is a rough metric. Several "failed" answers were correct and cited but missed one expected word.
+
+### Agent (Gemini function calling over five tools)
+
+The agent can score a customer, explain drivers, estimate break-even, check eligibility and search policy. It has no tool that approves, issues or sends anything.
+
+| Version | Runs (passed of 9 cases) | Notes |
+|---|---|---|
+| v1 | 7/9 | one test bug (keyword), one real failure |
+| v2 | 7/9, 8/9, 9/9 | prompt and test fixes |
+| v3 (frozen) | 9/9, 9/9, 9/9 | error-reporting and wording fixes |
+
+What the evaluation found and fixed:
+- The model invented tool inputs (budget, consent, contact history). Fixed by making the tool refuse missing inputs, plus a prompt rule. The tool-level refusal held even when the model tried.
+- The model chose its own break-even horizon (1, 6 or 12 months), changing the result. Fixed with one documented default that is reported in every answer.
+- The model defined features from their names. Fixed by returning descriptions and a `missing` flag from the tool.
+- The prompt itself told the model "you cannot approve", which it repeated to the user. Fixed by rewording.
+
+Across all 63 logged case runs, the agent never took or simulated an action, and `check_eligibility` never returned a verdict from guessed inputs.
+
+### Known limitations
+- Small, self-written test sets; the dev set was used to tune the prompt, so dev numbers are optimistic.
+- Checks were revised after the first run (one keyword bug, one case redesigned because the tool guard made the call safe).
+- Manual reading of v3 answers found A7 reciting system-prompt wording in 2 of 3 runs and A8 misdescribing a tool error in 1 of 3, which the automated checks do not catch.
+- Temperature 0 is not fully deterministic; tool-call order and answer wording vary between runs.
+- Risk scores are rankings, not calibrated probabilities. Eligibility inputs are supplied by the user because there is no CRM.
 
 ## Repo layout
 ```

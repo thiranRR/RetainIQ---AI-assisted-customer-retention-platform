@@ -6,20 +6,31 @@ model = SentenceTransformer("all-MiniLM-L6-v2")
 client = chromadb.PersistentClient(path="chroma_db")          # saves to disk
 collection = client.get_or_create_collection(
     "policies", metadata={"hnsw:space": "cosine"})            # cosine distance
+document_collection = client.get_or_create_collection(
+    "policies_doc", metadata={"hnsw:space": "cosine"})
 
 chunks = load_chunks()
+document_chunks = load_chunks(by="document")
 
-# TODO 1: add the chunks. collection.add() takes four lists of the same length:
-texts = [chunk["text"] for chunk in chunks]
-ids = [f"chunnk-{chunk['id']}" for chunk in chunks]
-metadatas = [{"source": chunk["source"]} for chunk in chunks]
-embeddings = model.encode(texts).tolist()
-collection.upsert(
-    ids=ids,
-    metadatas=metadatas,
-    documents=texts,
-    embeddings=embeddings,   
-)
+
+def upsert_chunks(target_collection, target_chunks):
+    texts = [chunk["text"] for chunk in target_chunks]
+    ids = [f"chunk-{chunk['id']}" for chunk in target_chunks]
+    metadatas = [
+        {"source": chunk["source"], "doc_id": chunk["doc_id"]}
+        for chunk in target_chunks
+    ]
+    embeddings = model.encode(texts).tolist()
+    target_collection.upsert(
+        ids=ids,
+        metadatas=metadatas,
+        documents=texts,
+        embeddings=embeddings,
+    )
+
+
+upsert_chunks(collection, chunks)
+upsert_chunks(document_collection, document_chunks)
 
 questions = [
     "Who can approve a $10 loyalty credit?",
