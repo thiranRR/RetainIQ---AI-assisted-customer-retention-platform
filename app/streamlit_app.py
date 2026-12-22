@@ -14,6 +14,7 @@ from retainiq import model as M
 from retainiq.explain import top_drivers
 from retainiq.features import load_data, model_frame
 from retainiq.rules import MessagePlan, breakeven_save_rate, campaign_cost, is_eligible
+import requests
 
 DATA_DIR = os.environ.get("RETAINIQ_DATA_DIR", "data")
 MODEL_DIR = os.environ.get("RETAINIQ_MODEL_DIR", "models")
@@ -34,6 +35,57 @@ def fmt(v):
         return f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}"
     return str(v)
 
+API_URL = os.environ.get("RETAINIQ_API_URL", "http://127.0.0.1:8000")
+
+
+def page_ask():
+    st.header("Ask RetainIQ")
+    st.caption(
+        "Prototype. Numbers come from tools; policy answers come from synthetic project documents. "
+        "The assistant cannot approve, issue or send anything."
+    )
+    question = st.text_area(
+        "Question",
+        max_chars=500,
+        placeholder="e.g. Can the AI send a retention offer by itself?",
+    )
+
+    if st.button("Ask") and question.strip():
+        with st.spinner("Working... this can take up to a minute"):
+            try:
+                response = requests.post(
+                    f"{API_URL}/ask",
+                    json={"question": question.strip()},
+                    timeout=120,
+                )
+            except requests.exceptions.RequestException:
+                st.error("API not reachable. Check that the RetainIQ API is running.")
+                st.stop()
+
+            if response.status_code != 200:
+                try:
+                    detail = response.json().get("detail", response.text)
+                except ValueError:
+                    detail = response.text or "Unknown API error"
+                st.error(f"API error ({response.status_code}): {detail}")
+                st.stop()
+
+            try:
+                result = response.json()
+            except ValueError:
+                st.error("The API returned an invalid response.")
+                st.stop()
+
+        st.markdown(result.get("answer", ""))
+
+        with st.expander("Evidence: tools used"):
+            tool_calls = result.get("tool_calls", [])
+            if tool_calls:
+                for call in tool_calls:
+                    st.json({"name": call.get("name"), "args": call.get("args", {})})
+            else:
+                st.write("No tools were needed.")
+            
 
 st.set_page_config(page_title="RetainIQ prototype", page_icon="📉", layout="wide")
 
@@ -67,7 +119,9 @@ with st.sidebar:
     st.metric("Model test AUC", f"{meta['test_auc']:.3f}")
     st.caption(f"LightGBM, CV AUC {meta['cv_auc_mean']:.3f} ± {meta['cv_auc_std']:.3f}. "
                "Built without ethnic, area and social-group columns.")
-    page = st.radio("Page", ["Risk queue", "Customer", "Action log", "About and limits"])
+    page = st.radio(
+    "Page",
+    ["Risk queue", "Customer", "Action log", "Ask RetainIQ", "About and limits"],)
     st.info("Prototype on an anonymous course dataset. Not a production system.")
 
 # ---------------------------------------------------------------- Risk queue
@@ -166,6 +220,9 @@ elif page == "Action log":
         st.write("No decisions yet. Open a customer and approve or reject.")
 
 # ---------------------------------------------------------------------- About
+elif page == "Ask RetainIQ":
+    page_ask()
+
 else:
     st.header("About and limits")
     st.markdown("""
@@ -183,3 +240,4 @@ eligibility and cost, and a person decides.
   that these columns would be available, and populated the same way, at prediction time.
 - The assistant (RAG + agent) comes in Stage C.
 """)
+

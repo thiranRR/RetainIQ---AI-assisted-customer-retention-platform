@@ -13,6 +13,8 @@ from retainiq import model as M
 from retainiq.explain import top_drivers
 from retainiq.features import model_frame
 from retainiq.rules import MessagePlan, breakeven_save_rate
+from google.genai import errors as genai_errors
+from retainiq.agent import ask_with_trace
 
 MODEL_DIR = os.environ.get("RETAINIQ_MODEL_DIR", "models")
 app = FastAPI(title="RetainIQ prototype", version="0.2.0")
@@ -72,3 +74,17 @@ def score(customer: dict):
                   meta["assumption"],
                   "Drivers describe model behaviour, not causes."],
     }
+class AskRequest(BaseModel):
+    question: str
+
+@app.post("/ask")
+def ask_endpoint(req: AskRequest):
+    if not req.question.strip() or len(req.question) > 500:
+        raise HTTPException(400, "question must contain 1–500 characters")
+
+    try:
+        return ask_with_trace(req.question)
+    except genai_errors.ServerError as exc:
+        raise HTTPException(503, "Gemini is temporarily unavailable; please try again."
+        ) from exc
+    
