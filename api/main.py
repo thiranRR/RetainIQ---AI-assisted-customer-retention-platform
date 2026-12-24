@@ -2,28 +2,27 @@
 
 Train first:  PYTHONPATH=src python scripts/train.py --data data
 """
-import os
 from functools import lru_cache
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from google.genai import errors as genai_errors
 
+from retainiq import config
 from retainiq import model as M
+from retainiq.agent import ask_with_trace
 from retainiq.explain import top_drivers
 from retainiq.features import model_frame
 from retainiq.rules import MessagePlan, breakeven_save_rate
-from google.genai import errors as genai_errors
-from retainiq.agent import ask_with_trace
 
-MODEL_DIR = os.environ.get("RETAINIQ_MODEL_DIR", "models")
 app = FastAPI(title="RetainIQ prototype", version="0.2.0")
 
 
 @lru_cache(maxsize=1)
 def _load():
     try:
-        return M.load(MODEL_DIR)
+        return M.load(config.MODEL_DIR)
     except FileNotFoundError:
         return None
 
@@ -36,7 +35,11 @@ class BreakEvenRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": _load() is not None}
+    return {
+        "status": "ok",
+        "model_loaded": _load() is not None,
+        "demo": config.DEMO,
+    }
 
 
 @app.post("/breakeven")

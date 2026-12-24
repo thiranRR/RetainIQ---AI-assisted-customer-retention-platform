@@ -7,6 +7,7 @@ Customers shown are the 30% held-out TEST part, which the model never trained on
 import os
 from datetime import datetime
 
+from retainiq import config
 import pandas as pd
 import streamlit as st
 
@@ -16,8 +17,6 @@ from retainiq.features import load_data, model_frame
 from retainiq.rules import MessagePlan, breakeven_save_rate, campaign_cost, is_eligible
 import requests
 
-DATA_DIR = os.environ.get("RETAINIQ_DATA_DIR", "data")
-MODEL_DIR = os.environ.get("RETAINIQ_MODEL_DIR", "models")
 # Scenario chance that a contacted customer really leaves, per band (assignment results at 0.9% churn).
 BAND_REAL_CHANCE = {M.BAND_NAMES[0]: 0.081, M.BAND_NAMES[1]: 0.040, M.BAND_NAMES[2]: 0.025}
 PROFILE_COLS = ["months", "eqpdays", "hnd_price", "rev_Mean", "mou_Mean", "usage_ratio",
@@ -88,12 +87,17 @@ def page_ask():
             
 
 st.set_page_config(page_title="RetainIQ prototype", page_icon="📉", layout="wide")
+if config.DEMO:
+    st.warning(
+        "DEMO DATA. Customers and model are synthetic and invented. "
+        "Real results are in the README. Do not read the numbers here as findings."
+    )
 
 
 @st.cache_resource(show_spinner="Loading model and scoring held-out customers...")
 def load_everything():
-    model, meta = M.load(MODEL_DIR)
-    df = load_data(DATA_DIR)
+    model, meta = M.load(config.MODEL_DIR)
+    df = load_data(config.DATA_DIR)
     X, y = model_frame(df)
     _, idx_te = M.split_indices(y)
     Xte = X.loc[idx_te]
@@ -107,8 +111,12 @@ def load_everything():
 try:
     model, meta, X_all, queue = load_everything()
 except FileNotFoundError as e:
-    st.error(f"Missing file: {e}. Put Client.csv and Record.csv in `data/` and run "
-             "`PYTHONPATH=src:. python scripts/train.py --data data` first.")
+    data_hint = "demo_data" if config.DEMO else "data"
+    model_hint = "demo_models" if config.DEMO else "models"
+    st.error(
+        f"Missing file: {e}. Ensure `{data_hint}/` has Client.csv and Record.csv "
+        f"and `{model_hint}/` has a trained model."
+    )
     st.stop()
 
 st.session_state.setdefault("log", [])
@@ -116,13 +124,16 @@ st.session_state.setdefault("log", [])
 with st.sidebar:
     st.title("RetainIQ")
     st.caption("Predict. Understand. Retain.")
-    st.metric("Model test AUC", f"{meta['test_auc']:.3f}")
+    st.metric("Model test AUC (synthetic demo)" if config.DEMO else "Model test AUC", f"{meta['test_auc']:.3f}")
     st.caption(f"LightGBM, CV AUC {meta['cv_auc_mean']:.3f} ± {meta['cv_auc_std']:.3f}. "
                "Built without ethnic, area and social-group columns.")
     page = st.radio(
     "Page",
     ["Risk queue", "Customer", "Action log", "Ask RetainIQ", "About and limits"],)
-    st.info("Prototype on an anonymous course dataset. Not a production system.")
+    st.info(
+        "Prototype on invented synthetic data. Not a production system."
+        if config.DEMO else "Prototype on an anonymous course dataset. Not a production system."
+    )
 
 # ---------------------------------------------------------------- Risk queue
 if page == "Risk queue":
@@ -171,8 +182,14 @@ elif page == "Customer":
         chart = drv.set_index("column")[["effect"]]
         st.bar_chart(chart, horizontal=True)
         if any(row.get(c) is None or pd.isna(row.get(c)) for c in ("change_mou", "rev_Mean")):
-            st.warning("This customer has missing usage or revenue fields. In this dataset missing values themselves "
-                       "predict churn (see About and limits), so check whether the data is really missing.")
+            if config.DEMO:
+                st.warning(
+                    "This customer has missing usage or revenue fields. Missingness was designed to increase "
+                    "risk in this synthetic model; this is invented behavior, not a real-world finding."
+                )
+            else:
+                st.warning("This customer has missing usage or revenue fields. In this dataset missing values themselves "
+                           "predict churn (see About and limits), so check whether the data is really missing.")
         st.caption("Positive = pushes risk up, negative = pushes it down (SHAP). This describes the model, not causes.")
         drv["value"] = drv["value"].map(fmt)
         st.dataframe(drv[["column", "value", "direction"]], hide_index=True, width='stretch')
@@ -225,7 +242,16 @@ elif page == "Ask RetainIQ":
 
 else:
     st.header("About and limits")
-    st.markdown("""
+    if config.DEMO:
+        st.markdown("""
+**Synthetic demo mode:** the customers, features, churn labels, and model are invented for demonstration.
+The generated relationships are not empirical findings and must not be used to make real customer decisions.
+
+This page intentionally omits the course-data findings. See the README for results from the separate
+assignment dataset and for the limitations of those results.
+""")
+    else:
+        st.markdown("""
 **What this is:** a prototype workspace on top of the assignment's churn model. The model ranks, the rules check
 eligibility and cost, and a person decides.
 

@@ -1,6 +1,7 @@
 """Agent tools. The LLM sees each function's name, type hints and docstring."""
 from functools import lru_cache
 
+from retainiq import config
 from retainiq import model as M
 from retainiq.explain import top_drivers
 from retainiq.features import load_data, model_frame
@@ -29,8 +30,8 @@ FEATURE_NOTES = {
 @lru_cache(maxsize=1)
 def _state():
     """Load model and data once. Only held-out (test) customers are usable."""
-    model, meta = M.load("models")
-    df = load_data("data")
+    model, meta = M.load(config.MODEL_DIR)
+    df = load_data(config.DATA_DIR)
     X, y = model_frame(df)
     _, idx_te = M.split_indices(y)
     return model, meta, df, X, set(idx_te)

@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from retainiq.config import SENSITIVE
+from retainiq.config import DATA_DIR, DEMO, MODEL_DIR, SENSITIVE
 from retainiq.features import add_features, model_frame
 
 BASE = dict(eqpdays=400, months=20, avg3mou=80, avg6mou=100, avg3qty=40, avg6qty=50,
@@ -37,20 +37,21 @@ def test_api_health_and_breakeven():
     from fastapi.testclient import TestClient
     from api.main import app
     c = TestClient(app)
-    assert c.get("/health").status_code == 200
+    health = c.get("/health")
+    assert health.status_code == 200
+    assert health.json()["demo"] is DEMO
     r = c.post("/breakeven", json={"chance_of_leaving": 0.05, "monthly_revenue": 50, "months_protected": 6})
     assert r.status_code == 200 and r.json()["can_break_even"] in (True, False)
     assert c.post("/breakeven", json={"chance_of_leaving": 0, "monthly_revenue": 50, "months_protected": 6}).status_code == 422
 
 
 def test_score_endpoint_if_model_trained():
-    import os
-    if not os.path.exists("models/churn_model.joblib"):
+    if not (MODEL_DIR / "churn_model.joblib").exists():
         pytest.skip("train the model first: python scripts/train.py")
     from fastapi.testclient import TestClient
     from api.main import app
     from retainiq.features import load_data
-    row = load_data("data").iloc[0].where(lambda s: s.notna(), None).to_dict()
+    row = load_data(DATA_DIR).iloc[0].where(lambda s: s.notna(), None).to_dict()
     row = {k: (v.item() if hasattr(v, "item") else v) for k, v in row.items()}
     r = TestClient(app).post("/score", json=row)
     assert r.status_code == 200

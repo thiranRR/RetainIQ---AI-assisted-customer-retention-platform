@@ -18,7 +18,7 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.pipeline import Pipeline
 
-from .config import RANDOM_STATE
+from .config import MODEL_DIR, RANDOM_STATE
 from .features import model_frame
 
 REAL_CHURN = 0.009            # scenario: US carrier monthly churn (assumption, not Company A's rate)
@@ -98,7 +98,7 @@ def risk_band(score, thresholds):
     return "Below top 5%"
 
 
-def train(df: pd.DataFrame, out_dir="models"):
+def train(df: pd.DataFrame, out_dir=MODEL_DIR):
     """Full workflow. Returns a metrics dict and saves model + metadata."""
     X, y = model_frame(df)
     cat_cols = X.select_dtypes(exclude="number").columns.tolist()
@@ -121,6 +121,6 @@ def train(df: pd.DataFrame, out_dir="models"):
     return metrics, model, (X_tr, y_tr, X_te, y_te)
 
 
-def load(out_dir="models"):
+def load(out_dir=MODEL_DIR):
     out = Path(out_dir)
     return joblib.load(out / "churn_model.joblib"), json.loads((out / "metadata.json").read_text())
