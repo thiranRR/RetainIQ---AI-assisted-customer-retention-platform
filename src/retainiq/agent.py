@@ -6,7 +6,13 @@ from google.genai import errors, types
 from retainiq import tools as t
 from retainiq.rag_pipeline import MODEL
 
-client = genai.Client()
+_client = None
+
+def get_client():
+    global _client
+    if _client is None:
+        _client = genai.Client()      # raises ValueError if the key is missing
+    return _client
 
 SYSTEM = """You are the RetainIQ retention assistant for telecom employees.
 Rules:
