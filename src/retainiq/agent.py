@@ -6,13 +6,23 @@ from google.genai import errors, types
 from retainiq import tools as t
 from retainiq.rag_pipeline import MODEL
 
+
+class AINotConfigured(RuntimeError):
+    pass
+
+
 _client = None
+
 
 def get_client():
     global _client
     if _client is None:
-        _client = genai.Client()      # raises ValueError if the key is missing
+        try:
+            _client = genai.Client()
+        except ValueError as exc:
+            raise AINotConfigured("GEMINI_API_KEY is not set") from exc
     return _client
+
 
 SYSTEM = """You are the RetainIQ retention assistant for telecom employees.
 Rules:
@@ -45,6 +55,8 @@ config = types.GenerateContentConfig(
 
 def _retryable(exc: Exception) -> bool:
     # Rate limits (429) are worth retrying; other 4xx errors (bad key, bad request) are not.
+    if isinstance(exc, (AINotConfigured, ValueError)):
+        return False
     if isinstance(exc, errors.ClientError):
         return getattr(exc, "code", None) == 429
     return True  # server errors and dropped connections

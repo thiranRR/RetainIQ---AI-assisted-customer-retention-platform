@@ -2,6 +2,7 @@
 
 Train first:  PYTHONPATH=src python scripts/train.py --data data
 """
+import logging
 from functools import lru_cache
 
 import pandas as pd
@@ -11,7 +12,7 @@ from google.genai import errors as genai_errors
 
 from retainiq import config
 from retainiq import model as M
-from retainiq.agent import ask_with_trace
+from retainiq.agent import AINotConfigured, ask_with_trace
 from retainiq.explain import top_drivers
 from retainiq.features import model_frame
 from retainiq.rules import MessagePlan, breakeven_save_rate
@@ -87,7 +88,14 @@ def ask_endpoint(req: AskRequest):
 
     try:
         return ask_with_trace(req.question)
-    except genai_errors.ServerError as exc:
-        raise HTTPException(503, "Gemini is temporarily unavailable; please try again."
-        ) from exc
+    except AINotConfigured:
+        logging.exception("AI service is not configured")
+        raise HTTPException(
+            status_code=503, detail="AI service is not configured."
+        )
+    except genai_errors.APIError:
+        logging.exception("Gemini API request failed")
+        raise HTTPException(
+            status_code=503, detail="AI service is temporarily unavailable."
+        )
     

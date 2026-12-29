@@ -62,6 +62,11 @@ def page_ask():
                 st.stop()
 
             if response.status_code != 200:
+                if response.status_code == 503:
+                    st.error(
+                        "The AI assistant is unavailable right now. Try again in a minute."
+                    )
+                    st.stop()
                 try:
                     detail = response.json().get("detail", response.text)
                 except ValueError:

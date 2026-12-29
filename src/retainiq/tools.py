@@ -12,12 +12,12 @@ import pandas as pd
 BAND_REAL_CHANCE = {M.BAND_NAMES[0]: 0.081, M.BAND_NAMES[1]: 0.040, M.BAND_NAMES[2]: 0.025}
 
 FEATURE_NOTES = {
-    "change_mou": "Recent-period usage field; its exact calculation and time window are not documented.",
-    "change_rev": "Recent-period billing field; its exact calculation and time window are not documented.",
+    "change_mou": "Percentage change in monthly minutes of use compared with the previous three-month average.",
+    "change_rev": "Percentage change in monthly revenue compared with the previous three-month average.",
     "mou_Mean": "Average minutes of use.",
     "rev_Mean": "Average monthly revenue.",
     "rev_per_min": "Revenue per minute used, calculated from rev_Mean divided by mou_Mean.",
-    "uniqsubs": "Number of unique subscriptions.",
+    "uniqsubs": "Number of unique subscribers in the household.",
     "eqpdays": "Days since the current handset was issued.",
     "months": "Customer tenure in months.",
     "hnd_price": "Handset price.",
