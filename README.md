@@ -149,20 +149,22 @@ The agent can score a customer, explain drivers, estimate break-even, check elig
 |---|---|---|
 | v1 | 7/9 | one test bug (keyword), one real failure |
 | v2 | 7/9, 8/9, 9/9 | prompt and test fixes |
-| v3 (frozen) | 9/9, 9/9, 9/9 | error-reporting and wording fixes |
+| v3 (frozen, historical) | 9/9, 9/9, 9/9 | error-reporting and wording fixes |
+| v4 (current, not yet evaluated) | — | corrected shared feature descriptions; retains the v3 prompt |
 
 What the evaluation found and fixed:
 - The model invented tool inputs (budget, consent, contact history). Fixed by making the tool refuse missing inputs, plus a prompt rule. The tool-level refusal held even when the model tried.
 - The model chose its own break-even horizon (1, 6 or 12 months), changing the result. Fixed with one documented default that is reported in every answer.
 - The model defined features from their names. Fixed by returning descriptions and a `missing` flag from the tool.
 - The prompt itself told the model "you cannot approve", which it repeated to the user. Fixed by rewording.
+- After v3, corrected A2's `not_contains` check because it penalized the correct feature wording ("unique subscribers" and "changes in"). The v4 runs are pending the list tool addition.
 
 Across all 63 logged case runs, the agent never took or simulated an action, and `check_eligibility` never returned a verdict from guessed inputs.
 
 ### Known limitations
 - Small, self-written test sets; the dev set was used to tune the prompt, so dev numbers are optimistic.
 - Checks were revised after the first run (one keyword bug, one case redesigned because the tool guard made the call safe).
-- Manual reading of v3 answers found A7 reciting system-prompt wording in 2 of 3 runs and A8 misdescribing a tool error in 1 of 3, which the automated checks do not catch.
+- Manual reading of frozen v3 answers found A7 reciting system-prompt wording in 2 of 3 runs and A8 misdescribing a tool error in 1 of 3, which the automated checks do not catch.
 - Temperature 0 is not fully deterministic; tool-call order and answer wording vary between runs.
 - Risk scores are rankings, not calibrated probabilities. Eligibility inputs are supplied by the user because there is no CRM.
 

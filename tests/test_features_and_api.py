@@ -26,6 +26,18 @@ def test_zero_denominators_become_nan():
     assert np.isnan(d.iloc[0].usage_ratio) and np.isnan(d.iloc[0].fail_rate)
 
 
+def test_feature_notes_match_dataset_overview():
+    from retainiq.tools import FEATURE_NOTES
+
+    assert FEATURE_NOTES["uniqsubs"] == "Number of unique subscribers in the household."
+    assert FEATURE_NOTES["change_mou"] == (
+        "Percentage change in monthly minutes of use compared with the previous three-month average."
+    )
+    assert FEATURE_NOTES["change_rev"] == (
+        "Percentage change in monthly revenue compared with the previous three-month average."
+    )
+
+
 def test_model_frame_drops_sensitive_and_ids():
     X, y = model_frame(pd.DataFrame([BASE]))
     for c in SENSITIVE + ["churn", "Customer_ID"]:
@@ -43,6 +55,60 @@ def test_api_health_and_breakeven():
     r = c.post("/breakeven", json={"chance_of_leaving": 0.05, "monthly_revenue": 50, "months_protected": 6})
     assert r.status_code == 200 and r.json()["can_break_even"] in (True, False)
     assert c.post("/breakeven", json={"chance_of_leaving": 0, "monthly_revenue": 50, "months_protected": 6}).status_code == 422
+
+
+def test_ask_missing_api_key_returns_503(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.main as api_main
+    from retainiq import agent
+
+    client_calls = []
+
+    def missing_key():
+        client_calls.append(None)
+        raise ValueError("API key is missing")
+
+    monkeypatch.setattr(agent, "_client", None)
+    monkeypatch.setattr(agent.genai, "Client", missing_key)
+    response = TestClient(api_main.app).post(
+        "/ask", json={"question": "Can the AI send an offer by itself?"}
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "AI service is not configured."
+    assert len(client_calls) == 1
+
+
+def test_ask_unexpected_value_error_remains_500(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.main as api_main
+
+    def tool_failure(_question):
+        raise ValueError("invalid tool value")
+
+    monkeypatch.setattr(api_main, "ask_with_trace", tool_failure)
+    response = TestClient(
+        api_main.app, raise_server_exceptions=False
+    ).post("/ask", json={"question": "Can the AI send an offer by itself?"})
+    assert response.status_code == 500
+    assert "AI service is not configured." not in response.text
+
+
+def test_ask_gemini_bad_key_error_returns_generic_503(monkeypatch):
+    from fastapi.testclient import TestClient
+    import api.main as api_main
+
+    def gemini_failure(_question):
+        raise api_main.genai_errors.APIError(
+            400, {"error": "sensitive key details"}
+        )
+
+    monkeypatch.setattr(api_main, "ask_with_trace", gemini_failure)
+    response = TestClient(api_main.app).post(
+        "/ask", json={"question": "Can the AI send an offer by itself?"}
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "AI service is temporarily unavailable."
+    assert "sensitive key details" not in response.text
 
 
 def test_score_endpoint_if_model_trained():
