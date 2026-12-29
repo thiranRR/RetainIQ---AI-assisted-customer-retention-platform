@@ -54,7 +54,8 @@ def _generate(question: str, tries: int = 3):
     delay = 3
     for attempt in range(1, tries + 1):
         try:
-            return client.models.generate_content(
+            
+            return get_client().models.generate_content(
                 model=MODEL, contents=question, config=config
             )
         except Exception as exc:
