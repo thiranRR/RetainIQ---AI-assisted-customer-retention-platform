@@ -24,6 +24,8 @@ from .features import model_frame
 REAL_CHURN = 0.009            # scenario: US carrier monthly churn (assumption, not Company A's rate)
 BAND_EDGES = [0.0025, 0.01, 0.05]   # top 0.25%, top 1%, top 5% of ALL real customers
 BAND_NAMES = ["Top 0.25%", "Next 0.75% (to top 1%)", "Next 4% (to top 5%)"]
+BELOW_TOP_BAND = "Below top 5%"
+ALL_BAND_NAMES = [*BAND_NAMES, BELOW_TOP_BAND]
 
 
 class FoldSafeCategories(BaseEstimator, TransformerMixin):
@@ -95,7 +97,7 @@ def risk_band(score, thresholds):
         return BAND_NAMES[1]
     if score >= thresholds[2]:
         return BAND_NAMES[2]
-    return "Below top 5%"
+    return BELOW_TOP_BAND
 
 
 def train(df: pd.DataFrame, out_dir=MODEL_DIR):

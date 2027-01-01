@@ -10,6 +10,7 @@ from retainiq.rules import MessagePlan, breakeven_save_rate, is_eligible
 import pandas as pd
 
 BAND_REAL_CHANCE = {M.BAND_NAMES[0]: 0.081, M.BAND_NAMES[1]: 0.040, M.BAND_NAMES[2]: 0.025}
+VALID_RISK_BANDS = list(M.ALL_BAND_NAMES)
 
 FEATURE_NOTES = {
     "change_mou": "Percentage change in monthly minutes of use compared with the previous three-month average.",
@@ -47,21 +48,76 @@ def _find(customer_id: int):
     idx = matches[0]
     return idx if idx in idx_te else None
 
+
+@lru_cache(maxsize=1)
+def _scored_customers():
+    """Compute held-out customer scores once for risk lookup tools."""
+    model, meta, df, X, idx_te = _state()
+    indices = sorted(idx_te)
+    scores = model.predict_proba(X.loc[indices])[:, 1]
+    return pd.DataFrame(
+        {
+            "customer_id": df.loc[indices, "Customer_ID"].to_numpy(),
+            "risk_score": scores,
+            "band": [
+                M.risk_band(score, meta["band_thresholds"])
+                for score in scores
+            ],
+        },
+        index=indices,
+    )
+
+
 def score_customer(customer_id: int) -> dict:
-    """Get a customer's churn risk score and risk band. Use this first for any question about a customer's risk."""
-    idx = _find(customer_id)
-    if idx is None:
+    """Get one customer's churn risk score and band for individual risk questions."""
+    matches = _scored_customers()
+    matches = matches[matches["customer_id"] == customer_id]
+    if matches.empty:
         return {"error": "customer not found among held-out customers"}
 
-    model, meta, _, X, _ = _state()
-    p = float(model.predict_proba(X.loc[[idx]])[0, 1])
-    band = M.risk_band(p, meta["band_thresholds"])
+    row = matches.iloc[0]
 
     return {
         "customer_id": customer_id,
-        "risk_score": round(p, 4),
-        "risk_band": band,
+        "risk_score": round(float(row["risk_score"]), 4),
+        "risk_band": row["band"],
         "note": "ranking, not a probability",
+    }
+
+
+def list_top_risk_customers(limit: int = 10, band: str | None = None) -> dict:
+    """List the customers with the highest churn risk ranking.
+
+    Use for questions like "which customers are most likely to leave".
+    Read-only: returns only customer_id, risk_score and band.
+    limit is 1-20 (default 10). band optionally filters to one risk band.
+    """
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        return {"error": "limit must be an integer"}
+    limit = min(max(limit, 1), 20)
+
+    if band is not None and band not in VALID_RISK_BANDS:
+        return {
+            "error": f"unknown risk band: {band}",
+            "valid_bands": list(VALID_RISK_BANDS),
+        }
+
+    scored = _scored_customers()
+    if band is not None:
+        scored = scored[scored["band"] == band]
+    scored = scored.sort_values("risk_score", ascending=False, kind="stable").head(limit)
+    customers = [
+        {
+            "customer_id": int(row["customer_id"]),
+            "risk_score": round(float(row["risk_score"]), 4),
+            "band": row["band"],
+        }
+        for _, row in scored.iterrows()
+    ]
+    return {
+        "customers": customers,
+        "count": len(customers),
+        "note": "Scores are rankings, not calibrated probabilities.",
     }
 
 

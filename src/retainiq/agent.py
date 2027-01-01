@@ -43,12 +43,16 @@ Rules:
     rate is realistic.
 12. Describe a feature only using the "description" returned by the tool. If it is empty, name the feature
     without defining it.
-13. If a driver is flagged missing, say so explicitly: the underlying data was absent; it did not necessarily change."""
+13. If a driver is flagged missing, say so explicitly: the underlying data was absent; it did not necessarily change.
+14. For questions asking to rank customers by churn risk, use list_top_risk_customers.
+15. If asked to list more than 20 customers, explain that the list is limited to 20.
+16. Never invent customer names or phone numbers; say they are unavailable if asked.
+17. To judge whether a customer is worth contacting, call both score_customer and estimate_breakeven."""
 
 config = types.GenerateContentConfig(
     system_instruction=SYSTEM,
     tools=[t.score_customer, t.explain_drivers, t.estimate_breakeven,
-           t.check_eligibility, t.search_policy],
+           t.check_eligibility, t.search_policy, t.list_top_risk_customers],
     temperature=0,
 )
 
@@ -63,7 +67,7 @@ def _retryable(exc: Exception) -> bool:
 
 
 def _generate(question: str, tries: int = 3):
-    delay = 3
+    delay = 30
     for attempt in range(1, tries + 1):
         try:
             
@@ -71,11 +75,21 @@ def _generate(question: str, tries: int = 3):
                 model=MODEL, contents=question, config=config
             )
         except Exception as exc:
+            is_rate_limited = (
+                isinstance(exc, errors.ClientError)
+                and getattr(exc, "code", None) == 429
+            )
+            if isinstance(exc, errors.ClientError):
+                print(f"  Gemini ClientError status: {getattr(exc, 'code', None)}")
             if attempt == tries or not _retryable(exc):
                 raise
-            print(f"  [retry {attempt}/{tries - 1}] {type(exc).__name__}; waiting {delay}s")
-            time.sleep(delay)
-            delay *= 2
+            retry_delay = max(delay, 30) if is_rate_limited else delay
+            print(
+                f"  [retry {attempt}/{tries - 1}] {type(exc).__name__}; "
+                f"waiting {retry_delay}s"
+            )
+            time.sleep(retry_delay)
+            delay = retry_delay * 2 if is_rate_limited else delay * 2
 
 
 def ask(question: str):

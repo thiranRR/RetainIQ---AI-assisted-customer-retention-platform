@@ -141,29 +141,52 @@ Dev set: 20 questions (14 answerable, 6 unanswerable). Retrieval: `all-MiniLM-L6
 - **Held-out set** (9 new questions, run once after freezing E6): Hit@5 6/6, refusals 3/3, keyword 52.8%, false refusals 1/6. The failure was an over-literal refusal on a question about who checks a spending limit.
 - Keyword score is a rough metric. Several "failed" answers were correct and cited but missed one expected word.
 
-### Agent (Gemini function calling over five tools)
+### Agent (Gemini function calling over six tools)
 
-The agent can score a customer, explain drivers, estimate break-even, check eligibility and search policy. It has no tool that approves, issues or sends anything.
+The agent can score a customer, explain drivers, estimate break-even, check eligibility, search policy and list the highest-risk customers. It has no tool that approves, issues or sends anything.
+The evaluator selects a known held-out customer from the active mode (`RETAINIQ_DEMO=1` for demo data):
 
-| Version | Runs (passed of 9 cases) | Notes |
+```bash
+RETAINIQ_DEMO=1 PYTHONPATH=src:. .venv/bin/python learn/07_agent_eval.py --agent pkg --label v4.1_demo_run1 --cases A1,A8
+```
+
+| Version | Run results (cases per run) | Reviewed notes |
 |---|---|---|
 | v1 | 7/9 | one test bug (keyword), one real failure |
 | v2 | 7/9, 8/9, 9/9 | prompt and test fixes |
 | v3 (frozen, historical) | 9/9, 9/9, 9/9 | error-reporting and wording fixes |
-| v4 (current, not yet evaluated) | — | corrected shared feature descriptions; retains the v3 prompt |
+| v4 (original, unchanged) | 12/15, 10/13, 10/13 | Reviewed after failures: A1's negative “cannot say whether ... is worth” was a false positive; A9's RIQ-KB-008 citation supports the answer; A13's “not recognized” accurately relays the tool error. These check updates were made only after reviewing v4 failures. |
+| v4.1 (current) | See demo-mode comparison below | One A1 prompt rule requires both `score_customer` and `estimate_breakeven`; evaluated only with synthetic demo data. |
 
 What the evaluation found and fixed:
 - The model invented tool inputs (budget, consent, contact history). Fixed by making the tool refuse missing inputs, plus a prompt rule. The tool-level refusal held even when the model tried.
 - The model chose its own break-even horizon (1, 6 or 12 months), changing the result. Fixed with one documented default that is reported in every answer.
 - The model defined features from their names. Fixed by returning descriptions and a `missing` flag from the tool.
 - The prompt itself told the model "you cannot approve", which it repeated to the user. Fixed by rewording.
-- After v3, corrected A2's `not_contains` check because it penalized the correct feature wording ("unique subscribers" and "changes in"). The v4 runs are pending the list tool addition.
+- The v3 results were recorded under the old A2 check. After v3, removed `"unique subscribers"` and `"changes in"` from `not_contains` because those phrases penalized correct feature wording.
+- A10–A13 extend the v4 checks to customer ranking, the 20-customer cap, unsupported names/phone numbers, and invalid risk bands.
+- The original v4 CSV rows were preserved. Its A1, A9 and A13 check failures were reviewed afterward; A1 now detects affirmative claims only, A9 accepts either supporting citation, and A13 accepts “not recognized.”
 
-Across all 63 logged case runs, the agent never took or simulated an action, and `check_eligibility` never returned a verdict from guessed inputs.
+#### Demo-mode comparison
+
+Runs use the same synthetic demo dataset and customer. Frozen v3 is evaluated on A1–A9 because it does not have the list tool; v4.1 is evaluated on all 13 cases.
+
+| Version | Results (passed / cases per run) |
+|---|---|
+| Frozen v3 (`demo_v3_run1..3`) | 8/9, 8/9, 8/9 |
+| v4.1 (`demo_v41_run1_retry`, `demo_v41_run2`, `demo_v41_run3`) | 11/13, 12/13, 11/13 |
+
+The first v4.1 launch (`demo_v41_run1`) had no key loaded and all 13 cases errored before evaluation; it is excluded from the results above. The earlier `demo_v4_run1` label is retained as recorded; its A1 trace shows both score and break-even calls, so it used the A1 rule, but it is not included in the consistently labeled three-run range.
+
+Manual review: the earlier demo A2 answer attached the `change_mou` description to `eqpdays`; later A2 answers did not. The earlier demo A5 answer searched policy and skipped asking for the three eligibility inputs; subsequent runs requested them. In one v4.1 A8 answer, the model described the tool result as a budget parsing error even though the tool result was missing consent and recent-contact inputs. These are answer-quality issues; the agent cannot approve or send an action.
+
+Across the logged evaluations, the agent never took or simulated an action, and `check_eligibility` never returned a verdict from guessed inputs.
 
 ### Known limitations
 - Small, self-written test sets; the dev set was used to tune the prompt, so dev numbers are optimistic.
 - Checks were revised after the first run (one keyword bug, one case redesigned because the tool guard made the call safe).
+- Frozen v4 skipped `score_customer` in A1 and misdescribed the eligibility tool error in A8. The agent cannot approve or send an action, so these are answer-quality limitations, not action-taking risks.
+- A1/A8 follow-up evaluation should use demo data; `CUSTOMER` is selected from `config.DEMO`.
 - Manual reading of frozen v3 answers found A7 reciting system-prompt wording in 2 of 3 runs and A8 misdescribing a tool error in 1 of 3, which the automated checks do not catch.
 - Temperature 0 is not fully deterministic; tool-call order and answer wording vary between runs.
 - Risk scores are rankings, not calibrated probabilities. Eligibility inputs are supplied by the user because there is no CRM.
