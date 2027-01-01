@@ -158,6 +158,8 @@ RETAINIQ_DEMO=1 PYTHONPATH=src:. .venv/bin/python learn/07_agent_eval.py --agent
 | v4 (original, unchanged) | 12/15, 10/13, 10/13 | Reviewed after failures: A1's negative “cannot say whether ... is worth” was a false positive; A9's RIQ-KB-008 citation supports the answer; A13's “not recognized” accurately relays the tool error. These check updates were made only after reviewing v4 failures. |
 | v4.1 (current) | See demo-mode comparison below | One A1 prompt rule requires both `score_customer` and `estimate_breakeven`; evaluated only with synthetic demo data. |
 
+The v4 and v4.1 implementation changes were recorded in one combined commit. v4 is defined as v4.1 with prompt rule 17 removed; there is no separate v4 commit or tag.
+
 What the evaluation found and fixed:
 - The model invented tool inputs (budget, consent, contact history). Fixed by making the tool refuse missing inputs, plus a prompt rule. The tool-level refusal held even when the model tried.
 - The model chose its own break-even horizon (1, 6 or 12 months), changing the result. Fixed with one documented default that is reported in every answer.
